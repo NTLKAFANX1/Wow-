@@ -902,71 +902,69 @@ export class DiscordBot {
           });
         }
       });
+    });
 
-      // Alternative method: look for any stock-related content
-      if (stockData.length === 0) {
-        console.log('🔄 Trying alternative parsing for Gamersberg...');
+    // Alternative method: look for any stock-related content
+    if (stockData.length === 0) {
+      console.log('🔄 Trying alternative parsing for Gamersberg...');
 
-        // Look in divs, spans, and other elements that might contain stock info
-        $('div, span, p, li').each((index, element) => {
-          const $element = $(element);
-          const text = $element.text().trim();
+      // Look in divs, spans, and other elements that might contain stock info
+      $('div, span, p, li').each((index, element) => {
+        const $element = $(element);
+        const text = $element.text().trim();
 
-          // Skip if too long or too short
-          if (text.length < 5 || text.length > 200) return;
+        // Skip if too long or too short
+        if (text.length < 5 || text.length > 200) return;
 
-          // Look for patterns that suggest this contains stock information
-          if ((text.includes('Fruit') || text.includes('fruit')) && 
-              (text.includes('$') || text.includes('Beli') || text.includes('💰'))) {
+        // Look for patterns that suggest this contains stock information
+        if ((text.includes('Fruit') || text.includes('fruit')) && 
+            (text.includes('$') || text.includes('Beli') || text.includes('💰'))) {
 
-            // Try to parse the text
-            const parts = text.split(/[\n\t]|  +/).filter(part => part.trim().length > 0);
+          // Try to parse the text
+          const parts = text.split(/[\n\t]|  +/).filter(part => part.trim().length > 0);
 
-            if (parts.length >= 2) {
-              let name = '';
-              let price = '';
-              let time = 'غير محدد';
+          if (parts.length >= 2) {
+            let name = '';
+            let price = '';
+            let time = 'غير محدد';
 
-              for (const part of parts) {
-                const cleanPart = part.trim();
-                if (cleanPart.includes('$') || cleanPart.includes('Beli') || /^\d+[,\d]*$/.test(cleanPart)) {
-                  price = cleanPart;
-                } else if (cleanPart.includes(':') || cleanPart.includes('hour') || cleanPart.includes('min')) {
-                  time = cleanPart;
-                } else if (cleanPart.length > 2 && cleanPart.length < 30 && !name) {
-                  name = cleanPart;
-                }
-              }
-
-              if (name && price) {
-                stockData.push({ name, price, timeLeft: time });
+            for (const part of parts) {
+              const cleanPart = part.trim();
+              if (cleanPart.includes('$') || cleanPart.includes('Beli') || /^\d+[,\d]*$/.test(cleanPart)) {
+                price = cleanPart;
+              } else if (cleanPart.includes(':') || cleanPart.includes('hour') || cleanPart.includes('min')) {
+                time = cleanPart;
+              } else if (cleanPart.length > 2 && cleanPart.length < 30 && !name) {
+                name = cleanPart;
               }
             }
+
+            if (name && price) {
+              stockData.push({ name, price, timeLeft: time });
+            }
           }
-        });
+        }
+      });
 
-        // Remove duplicates
-        const uniqueStock = Array.from(new Map(stockData.map(item => [item.name.toLowerCase(), item])).values());
-        stockData.length = 0;
-        stockData.push(...uniqueStock.slice(0, 15));
-      }
+      // Remove duplicates
+      const uniqueStock = Array.from(new Map(stockData.map(item => [item.name.toLowerCase(), item])).values());
+      stockData.length = 0;
+      stockData.push(...uniqueStock.slice(0, 15));
+    }
 
-      // Remove duplicates and filter
-      const uniqueStock = Array.from(new Map(stockData.map(item => [item.name.toLowerCase(), item])).values())
-        .filter(item => item.name.length > 1 && item.price.length > 0);
+    // Remove duplicates and filter
+    const uniqueStock = Array.from(new Map(stockData.map(item => [item.name.toLowerCase(), item])).values())
+      .filter(item => item.name.length > 1 && item.price.length > 0);
 
-      console.log(`✅ Successfully parsed ${uniqueStock.length} fruits from Gamersberg`);
+    console.log(`✅ Successfully parsed ${uniqueStock.length} fruits from HTML`);
 
-      if (uniqueStock.length === 0) {
-        console.log('⚠️ No data found from Gamersberg, trying fallback');
-        return this.fetchStockFromAlternativeSource();
-      }
-
-      return uniqueStock;
-    } catch (error) {
-      console.error('Error fetching Blox Fruits stock from Gamersberg:', error);
+    if (uniqueStock.length === 0) {
+      console.log('⚠️ No data found from HTML, trying fallback');
       return this.fetchStockFromAlternativeSource();
     }
+
+    return uniqueStock;
+    
   }
 
   private async fetchStockFromAlternativeSource(): Promise<BloxFruit[]> {
