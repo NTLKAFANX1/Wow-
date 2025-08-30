@@ -486,11 +486,37 @@ export class DiscordBot {
 
   private async handleAddCommandCommand(message: any, args: string[]) {
     if (args.length < 2) {
-      return message.reply('❌ الاستخدام: `!addcmd [اسم الأمر] [الاستجابة]`');
+      const errorEmbed = new EmbedBuilder()
+        .setColor('#e74c3c')
+        .setTitle('❌ نقص في المعلومات')
+        .setDescription('```\\nيجب تحديد اسم الأمر والرد\\n```')
+        .addFields([
+          { name: '📝 الاستخدام الصحيح', value: '`!addcmd [اسم_الأمر] [رسالة_الرد]`', inline: false },
+          { name: '💡 مثال', value: '`!addcmd مرحبا أهلاً وسهلاً بك في سيرفرنا! 🎉`', inline: false }
+        ])
+        .setTimestamp();
+      return message.reply({ embeds: [errorEmbed] });
     }
 
     const commandName = args[0].toLowerCase();
     const response = args.slice(1).join(' ');
+
+    // Check if command already exists
+    const existingCommands = await storage.getCustomCommands(message.guild.id);
+    const existingCommand = existingCommands.find(cmd => cmd.commandName.toLowerCase() === commandName.toLowerCase());
+    
+    if (existingCommand) {
+      const errorEmbed = new EmbedBuilder()
+        .setColor('#e67e22')
+        .setTitle('⚠️ الأمر موجود مسبقاً')
+        .setDescription(`الأمر **!${commandName}** موجود بالفعل في هذا السيرفر`)
+        .addFields([
+          { name: '🔄 لتغيير الأمر', value: 'احذف الأمر أولاً باستخدام `!delcmd` ثم أنشئه مرة أخرى', inline: false },
+          { name: '📝 الرد الحالي', value: `\\`\\`\\`\\n${existingCommand.response}\\`\\`\\``, inline: false }
+        ])
+        .setTimestamp();
+      return message.reply({ embeds: [errorEmbed] });
+    }
 
     try {
       await storage.createCustomCommand({
@@ -503,17 +529,34 @@ export class DiscordBot {
 
       const embed = new EmbedBuilder()
         .setColor('#2ecc71')
-        .setTitle('✅ تم إنشاء الأمر')
+        .setAuthor({ 
+          name: 'تم إنشاء أمر جديد بنجاح!', 
+          iconURL: this.client.user?.displayAvatarURL() 
+        })
+        .setTitle(`✅ الأمر **!${commandName}** جاهز للاستخدام`)
+        .setDescription(`> 🎉 تم إنشاء الأمر الجديد بنجاح ويمكن لجميع الأعضاء استخدامه الآن!`)
         .addFields([
-          { name: '📝 اسم الأمر', value: `!${commandName}`, inline: true },
-          { name: '💬 الاستجابة', value: response, inline: false },
-          { name: '👤 أنشئ بواسطة', value: message.author.username, inline: true }
+          { name: '📛 اسم الأمر', value: `\\`!${commandName}\\``, inline: true },
+          { name: '👤 المنشئ', value: `**${message.author.displayName}**\\n\`${message.author.username}\``, inline: true },
+          { name: '🛡️ الصلاحية', value: '**جميع الأعضاء**', inline: true },
+          { name: '📝 رسالة الرد', value: `\\`\\`\\`\\n${response}\\`\\`\\``, inline: false },
+          { name: '📊 إحصائية', value: `الآن لديك **${existingCommands.length + 1}** أمر مخصص في السيرفر`, inline: false }
         ])
+        .setFooter({ 
+          text: `تم الإنشاء في ${message.guild?.name} • بوت ديسكورد متطور`, 
+          iconURL: message.guild?.iconURL() || undefined 
+        })
         .setTimestamp();
 
       await message.reply({ embeds: [embed] });
     } catch (error) {
-      await message.reply('❌ فشل في إنشاء الأمر المخصص');
+      const errorEmbed = new EmbedBuilder()
+        .setColor('#e74c3c')
+        .setTitle('❌ فشل في إنشاء الأمر')
+        .setDescription('حدث خطأ أثناء إنشاء الأمر المخصص')
+        .addFields([{ name: '🛠️ تفاصيل الخطأ', value: `\\`\\`\\`\\n${error}\\`\\`\\``, inline: false }])
+        .setTimestamp();
+      await message.reply({ embeds: [errorEmbed] });
     }
   }
 
