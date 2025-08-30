@@ -766,9 +766,9 @@ export class DiscordBot {
 
   private async fetchBloxFruitsStock() {
     try {
-      console.log('🔍 Fetching Blox Fruits stock data...');
+      console.log('🔍 Fetching Blox Fruits stock data from Gamersberg...');
       
-      const response = await fetch('https://blox-fruits.fandom.com/wiki/Blox_Fruits_%22Stock%22', {
+      const response = await fetch('https://www.gamersberg.com/blox-fruits/stock', {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
           'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
@@ -789,115 +789,180 @@ export class DiscordBot {
       
       const stockData: any[] = [];
       
-      // Try multiple selectors to find the stock table
-      let stockTable = $('.wikitable').first();
-      if (stockTable.length === 0) {
-        stockTable = $('table[class*="wiki"]').first();
-      }
-      if (stockTable.length === 0) {
-        stockTable = $('table').first();
-      }
-      
-      console.log(`📊 Found ${stockTable.length} table(s)`);
-      
-      if (stockTable.length > 0) {
-        stockTable.find('tr').each((index, element) => {
-          if (index === 0) return; // Skip header row
+      // Search for stock information in the Gamersberg page
+      // Look for fruit stock containers or tables
+      $('.fruit-stock, .stock-item, .fruit-item, .stock-container, table').each((index, element) => {
+        const $element = $(element);
+        
+        // Try to extract fruit data
+        const fruitNameElement = $element.find('.fruit-name, .name, h3, h4, .title').first();
+        const priceElement = $element.find('.price, .cost, .beli').first();
+        const timeElement = $element.find('.time, .timer, .remaining, .countdown').first();
+        
+        let fruitName = fruitNameElement.text().trim();
+        let price = priceElement.text().trim();
+        let timeLeft = timeElement.text().trim() || 'غير محدد';
+        
+        // If not found in specific classes, try text content
+        if (!fruitName || !price) {
+          const elementText = $element.text();
+          const lines = elementText.split('\n').map(line => line.trim()).filter(line => line.length > 0);
           
-          const $row = $(element);
-          const cells = $row.find('td');
-          
-          if (cells.length >= 2) {
-            const fruitCell = $(cells[0]);
-            const priceCell = $(cells[1]);
-            const timeCell = cells.length >= 3 ? $(cells[2]) : null;
+          // Look for patterns that might indicate fruit name and price
+          for (let i = 0; i < lines.length - 1; i++) {
+            const currentLine = lines[i];
+            const nextLine = lines[i + 1];
             
-            // Extract fruit name (remove any images or extra elements)
-            let fruitName = fruitCell.text().trim();
-            if (!fruitName) {
-              fruitName = fruitCell.find('a').attr('title') || fruitCell.find('img').attr('alt') || '';
-            }
-            
-            // Extract price
-            let price = priceCell.text().trim();
-            
-            // Extract time left
-            let timeLeft = timeCell ? timeCell.text().trim() : 'غير محدد';
-            
-            // Clean up the data
-            fruitName = fruitName.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
-            price = price.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
-            timeLeft = timeLeft.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
-            
-            if (fruitName && price && fruitName !== 'Fruit' && price !== 'Price') {
-              stockData.push({
-                name: fruitName,
-                price: price,
-                timeLeft: timeLeft || 'غير محدد'
-              });
+            // Check if current line looks like a fruit name and next line like a price
+            if (currentLine.length > 3 && currentLine.length < 30 && 
+                (nextLine.includes('$') || nextLine.includes('Beli') || nextLine.includes('💰') || /^\d+[,\d]*$/.test(nextLine))) {
+              fruitName = currentLine;
+              price = nextLine;
+              
+              // Check if there's a time in the next line
+              if (i + 2 < lines.length) {
+                const timeLine = lines[i + 2];
+                if (timeLine.includes(':') || timeLine.includes('hour') || timeLine.includes('min') || timeLine.includes('h') || timeLine.includes('m')) {
+                  timeLeft = timeLine;
+                }
+              }
+              break;
             }
           }
-        });
-      }
-      
-      // Alternative parsing method if the main method fails
-      if (stockData.length === 0) {
-        console.log('🔄 Trying alternative parsing method...');
+        }
         
-        // Look for any elements containing fruit names and prices
-        $('td, div, span').each((index, element) => {
-          const text = $(element).text().trim();
-          if (text.includes('$') || text.includes('💰') || text.includes('Beli')) {
-            const parentRow = $(element).closest('tr, div');
-            const rowText = parentRow.text();
+        // Clean up the data
+        fruitName = fruitName.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
+        price = price.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
+        timeLeft = timeLeft.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
+        
+        if (fruitName && price && fruitName.length > 1 && fruitName.length < 50 && 
+            !fruitName.match(/^(stock|fruit|price|time|available|current)$/i)) {
+          stockData.push({
+            name: fruitName,
+            price: price,
+            timeLeft: timeLeft || 'غير محدد'
+          });
+        }
+      });
+      
+      // Alternative method: look for any stock-related content
+      if (stockData.length === 0) {
+        console.log('🔄 Trying alternative parsing for Gamersberg...');
+        
+        // Look in divs, spans, and other elements that might contain stock info
+        $('div, span, p, li').each((index, element) => {
+          const $element = $(element);
+          const text = $element.text().trim();
+          
+          // Skip if too long or too short
+          if (text.length < 5 || text.length > 200) return;
+          
+          // Look for patterns that suggest this contains stock information
+          if ((text.includes('Fruit') || text.includes('fruit')) && 
+              (text.includes('$') || text.includes('Beli') || text.includes('💰'))) {
             
-            if (rowText.length > 0 && rowText.length < 200) {
-              // Try to extract meaningful data from the row
-              const parts = rowText.split(/\s{2,}|\t|\n/).filter(part => part.trim().length > 0);
-              if (parts.length >= 2) {
-                stockData.push({
-                  name: parts[0]?.trim() || 'فاكهة غير معروفة',
-                  price: parts[1]?.trim() || 'سعر غير محدد',
-                  timeLeft: parts[2]?.trim() || 'غير محدد'
-                });
+            // Try to parse the text
+            const parts = text.split(/[\n\t]|  +/).filter(part => part.trim().length > 0);
+            
+            if (parts.length >= 2) {
+              let name = '';
+              let price = '';
+              let time = 'غير محدد';
+              
+              for (const part of parts) {
+                const cleanPart = part.trim();
+                if (cleanPart.includes('$') || cleanPart.includes('Beli') || /^\d+[,\d]*$/.test(cleanPart)) {
+                  price = cleanPart;
+                } else if (cleanPart.includes(':') || cleanPart.includes('hour') || cleanPart.includes('min')) {
+                  time = cleanPart;
+                } else if (cleanPart.length > 2 && cleanPart.length < 30 && !name) {
+                  name = cleanPart;
+                }
+              }
+              
+              if (name && price) {
+                stockData.push({ name, price, timeLeft: time });
               }
             }
           }
         });
         
-        // Remove duplicates and limit results
-        const uniqueStock = Array.from(new Map(stockData.map(item => [item.name, item])).values());
+        // Remove duplicates
+        const uniqueStock = Array.from(new Map(stockData.map(item => [item.name.toLowerCase(), item])).values());
         stockData.length = 0;
-        stockData.push(...uniqueStock.slice(0, 10));
+        stockData.push(...uniqueStock.slice(0, 15));
       }
       
-      console.log(`✅ Successfully parsed ${stockData.length} fruits from stock`);
+      // Remove duplicates and filter
+      const uniqueStock = Array.from(new Map(stockData.map(item => [item.name.toLowerCase(), item])).values())
+        .filter(item => item.name.length > 1 && item.price.length > 0);
       
-      if (stockData.length === 0) {
-        // Return some sample data if parsing fails completely
-        console.log('⚠️ No data found, returning sample data');
-        return [
-          { name: 'لم يتم العثور على بيانات', price: 'يرجى المحاولة لاحقاً', timeLeft: '--' }
-        ];
+      console.log(`✅ Successfully parsed ${uniqueStock.length} fruits from Gamersberg`);
+      
+      if (uniqueStock.length === 0) {
+        console.log('⚠️ No data found from Gamersberg, trying fallback');
+        return this.fetchStockFromAlternativeSource();
       }
       
-      return stockData;
+      return uniqueStock;
     } catch (error) {
-      console.error('Error fetching Blox Fruits stock from main source:', error);
-      
-      // Try alternative method
+      console.error('Error fetching Blox Fruits stock from Gamersberg:', error);
       return this.fetchStockFromAlternativeSource();
     }
   }
 
   private async fetchStockFromAlternativeSource(): Promise<BloxFruit[]> {
     try {
-      console.log('🔄 Trying alternative source...');
+      console.log('🔄 Trying alternative sources...');
       
-      // Try the mobile version of the wiki
-      const response = await fetch('https://blox-fruits.fandom.com/wiki/Blox_Fruits_%22Stock%22?useskin=mobile', {
+      // Try to access Gamersberg's potential API endpoint
+      const apiUrls = [
+        'https://www.gamersberg.com/api/blox-fruits/stock',
+        'https://www.gamersberg.com/blox-fruits/api/stock',
+        'https://api.gamersberg.com/blox-fruits/stock'
+      ];
+      
+      for (const url of apiUrls) {
+        try {
+          const response = await fetch(url, {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+              'Accept': 'application/json, text/plain, */*'
+            }
+          });
+          
+          if (response.ok) {
+            const data = await response.json();
+            console.log(`✅ Found API endpoint: ${url}`);
+            
+            // Process JSON data
+            if (Array.isArray(data)) {
+              return data.map((item: any) => ({
+                name: item.name || item.fruit || item.title || 'غير محدد',
+                price: item.price || item.cost || item.beli || 'غير محدد',
+                timeLeft: item.time || item.remaining || item.timer || 'غير محدد'
+              }));
+            } else if (data.stock && Array.isArray(data.stock)) {
+              return data.stock.map((item: any) => ({
+                name: item.name || item.fruit || 'غير محدد',
+                price: item.price || item.cost || 'غير محدد',
+                timeLeft: item.time || item.remaining || 'غير محدد'
+              }));
+            }
+          }
+        } catch (apiError) {
+          console.log(`API endpoint ${url} failed:`, apiError);
+          continue;
+        }
+      }
+      
+      // If API endpoints fail, try scraping with different approach
+      console.log('🔄 Trying direct page scraping...');
+      
+      const response = await fetch('https://www.gamersberg.com/blox-fruits/stock', {
         headers: {
-          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_7_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.1.2 Mobile/15E148 Safari/604.1'
+          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_7_1 like Mac OS X) AppleWebKit/605.1.15'
         }
       });
       
@@ -910,79 +975,74 @@ export class DiscordBot {
       
       const stockData: BloxFruit[] = [];
       
-      // Try different selectors for mobile version
-      const tables = $('table, .mw-parser-output table, .wikitable');
+      // Look for JSON data in script tags (common pattern)
+      $('script').each((index, script) => {
+        const scriptContent = $(script).html() || '';
+        
+        // Look for stock data in script tags
+        const stockMatches = scriptContent.match(/stock["\']?\s*:\s*(\[.*?\])/gi);
+        const dataMatches = scriptContent.match(/data["\']?\s*:\s*(\[.*?\])/gi);
+        
+        if (stockMatches) {
+          try {
+            const stockJson = JSON.parse(stockMatches[0].split(':')[1].trim());
+            if (Array.isArray(stockJson)) {
+              stockJson.forEach((item: any) => {
+                stockData.push({
+                  name: item.name || item.fruit || 'غير محدد',
+                  price: item.price || item.cost || 'غير محدد',
+                  timeLeft: item.time || item.remaining || 'غير محدد'
+                });
+              });
+            }
+          } catch (e) {
+            // Continue if JSON parsing fails
+          }
+        }
+      });
       
-      tables.each((tableIndex, table) => {
-        $(table).find('tr').each((rowIndex, row) => {
-          if (rowIndex === 0) return; // Skip header
+      // Fallback to text parsing
+      if (stockData.length === 0) {
+        $('body').find('*').each((index, element) => {
+          const text = $(element).text();
           
-          const $row = $(row);
-          const cells = $row.find('td, th');
+          // Look for fruit names followed by prices
+          const fruitPattern = /([A-Za-z\s-]+)\s*([$\d,]+|[\d,]+\s*Beli)/g;
+          let match;
           
-          if (cells.length >= 2) {
-            let fruitName = '';
-            let price = '';
-            let timeLeft = 'غير محدد';
+          while ((match = fruitPattern.exec(text)) !== null && stockData.length < 10) {
+            const name = match[1].trim();
+            const price = match[2].trim();
             
-            // Extract data from cells
-            cells.each((cellIndex, cell) => {
-              const cellText = $(cell).text().trim();
-              const cellHtml = $(cell).html() || '';
-              
-              // Check if this cell contains a fruit name
-              if (cellIndex === 0 || cellHtml.includes('File:') || cellText.match(/fruit|Fruit/i)) {
-                fruitName = cellText.replace(/\s+/g, ' ').trim();
-              }
-              // Check if this cell contains price information
-              else if (cellText.includes('$') || cellText.includes('Beli') || cellText.includes('💰') || cellText.match(/^\d+[,\d]*$/)) {
-                price = cellText;
-              }
-              // Check if this cell contains time information
-              else if (cellText.match(/\d+[hms]|\d+:\d+|hour|minute|min/i)) {
-                timeLeft = cellText;
-              }
-            });
-            
-            // Clean up fruit name (remove common wiki artifacts)
-            fruitName = fruitName
-              .replace(/\n|\t/g, ' ')
-              .replace(/\s+/g, ' ')
-              .replace(/^(File:|Image:).*$/gi, '')
-              .replace(/^\d+px$/gi, '')
-              .trim();
-            
-            if (fruitName && price && fruitName.length > 1 && fruitName.length < 50) {
+            if (name.length > 2 && name.length < 30) {
               stockData.push({
-                name: fruitName,
+                name: name,
                 price: price,
-                timeLeft: timeLeft
+                timeLeft: 'غير محدد'
               });
             }
           }
         });
-      });
+      }
       
-      // Remove duplicates and filter valid entries
+      // Remove duplicates and filter
       const uniqueStock = Array.from(new Map(stockData.map(item => [item.name.toLowerCase(), item])).values())
         .filter(item => 
           item.name.length > 1 && 
-          !item.name.match(/^(fruit|price|time|stock|available)$/i) &&
-          item.price.length > 0 &&
-          !item.price.match(/^(fruit|price|time|stock)$/i)
+          !item.name.match(/^(fruit|price|time|stock|available|blox|fruits|page|site)$/i) &&
+          item.price.length > 0
         );
       
-      console.log(`✅ Alternative source found ${uniqueStock.length} fruits`);
+      console.log(`✅ Alternative parsing found ${uniqueStock.length} fruits`);
       
       if (uniqueStock.length > 0) {
         return uniqueStock;
       }
       
-      // If still no data, return sample/placeholder data
       return this.getSampleStockData();
       
     } catch (error) {
-      console.error('Error fetching from alternative source:', error);
+      console.error('Error in alternative source:', error);
       return this.getSampleStockData();
     }
   }
@@ -992,7 +1052,7 @@ export class DiscordBot {
     return [
       { name: 'خطأ في جلب البيانات', price: 'الموقع غير متاح حالياً', timeLeft: '---' },
       { name: 'نصيحة', price: 'جرب مرة أخرى بعد قليل', timeLeft: '⏰' },
-      { name: 'معلومة', price: 'يتم تحديث البيانات كل 5 دقائق', timeLeft: '🔄' }
+      { name: 'معلومة', price: 'نستخدم موقع Gamersberg للحصول على البيانات', timeLeft: '🌐' }
     ];
   }
 
