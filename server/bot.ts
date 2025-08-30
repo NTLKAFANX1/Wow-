@@ -784,6 +784,23 @@ export class DiscordBot {
     return `${seconds} ${seconds === 1 ? 'ثانية' : 'ثواني'}`;
   }
 
+  private formatDuration(duration: number): string {
+    const totalMinutes = Math.floor(duration / (1000 * 60));
+    const totalHours = Math.floor(duration / (1000 * 60 * 60));
+    const totalDays = Math.floor(duration / (1000 * 60 * 60 * 24));
+
+    if (totalDays > 0) {
+      const remainingHours = totalHours % 24;
+      return remainingHours > 0 ? `${totalDays} يوم و ${remainingHours} ساعة` : `${totalDays} يوم`;
+    }
+    if (totalHours > 0) {
+      const remainingMinutes = totalMinutes % 60;
+      return remainingMinutes > 0 ? `${totalHours} ساعة و ${remainingMinutes} دقيقة` : `${totalHours} ساعة`;
+    }
+    if (totalMinutes > 0) return `${totalMinutes} دقيقة`;
+    return `أقل من دقيقة`;
+  }
+
   public async start(token: string) {
     try {
       await this.client.login(token);
