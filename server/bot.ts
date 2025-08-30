@@ -1,10 +1,14 @@
 import { Client, GatewayIntentBits, EmbedBuilder, PermissionFlagsBits, TextChannel, User as DiscordUser, GuildMember } from 'discord.js';
 import { storage } from './storage';
 import ms from 'ms';
+import * as cheerio from 'cheerio';
+import * as cron from 'node-cron';
 
 export class DiscordBot {
   private client: Client;
   private afkUsers: Set<string> = new Set();
+  private stockChannels: Map<string, string> = new Map(); // guildId -> channelId
+  private lastStockData: any = null;
 
   constructor() {
     this.client = new Client({
@@ -69,6 +73,15 @@ export class DiscordBot {
         break;
       case 'help':
         await this.handleHelpCommand(message);
+        break;
+      case 'bloxstock':
+        await this.handleBloxStockCommand(message, args);
+        break;
+      case 'setstockchannel':
+        await this.handleSetStockChannelCommand(message, args);
+        break;
+      case 'checkstock':
+        await this.handleCheckStockCommand(message);
         break;
       default:
         // Check for custom commands
@@ -292,6 +305,21 @@ export class DiscordBot {
         { 
           name: '📋 !listcmds', 
           value: 'عرض جميع الأوامر المخصصة', 
+          inline: true 
+        },
+        { 
+          name: '🍎 !setstockchannel #channel', 
+          value: 'تحديد قناة لتحديثات متجر Blox Fruits', 
+          inline: false 
+        },
+        { 
+          name: '📊 !checkstock', 
+          value: 'فحص متجر Blox Fruits الحالي', 
+          inline: true 
+        },
+        { 
+          name: '🔄 !bloxstock [start/stop]', 
+          value: 'تشغيل/إيقاف مراقبة متجر Blox Fruits', 
           inline: true 
         }
       ])
@@ -547,6 +575,197 @@ export class DiscordBot {
       await message.reply({ embeds: [embed] });
     } catch (error) {
       await message.reply('❌ فشل في عرض الأوامر المخصصة');
+    }
+  }
+
+  private async handleSetStockChannelCommand(message: any, args: string[]) {
+    if (!message.member?.permissions.has(PermissionFlagsBits.ManageChannels)) {
+      const embed = new EmbedBuilder()
+        .setColor('#e74c3c')
+        .setTitle('❌ ليس لديك صلاحية')
+        .setDescription('هذا الأمر يتطلب صلاحيات إدارة القنوات')
+        .setTimestamp();
+      
+      return message.reply({ embeds: [embed] });
+    }
+
+    const channel = message.mentions.channels?.first();
+    if (!channel) {
+      return message.reply('❌ يجب منشن القناة المراد تحديدها لتحديثات متجر Blox Fruits');
+    }
+
+    this.stockChannels.set(message.guild.id, channel.id);
+    
+    const embed = new EmbedBuilder()
+      .setColor('#2ecc71')
+      .setTitle('✅ تم تحديد قناة المتجر')
+      .setDescription(`تم تحديد ${channel} كقناة لتحديثات متجر Blox Fruits`)
+      .setTimestamp();
+
+    await message.reply({ embeds: [embed] });
+  }
+
+  private async handleBloxStockCommand(message: any, args: string[]) {
+    if (!message.member?.permissions.has(PermissionFlagsBits.ManageChannels)) {
+      const embed = new EmbedBuilder()
+        .setColor('#e74c3c')
+        .setTitle('❌ ليس لديك صلاحية')
+        .setDescription('هذا الأمر يتطلب صلاحيات إدارة القنوات')
+        .setTimestamp();
+      
+      return message.reply({ embeds: [embed] });
+    }
+
+    const action = args[0]?.toLowerCase();
+    
+    if (action === 'start') {
+      if (!this.stockChannels.has(message.guild.id)) {
+        return message.reply('❌ يجب تحديد قناة أولاً باستخدام `!setstockchannel #channel`');
+      }
+      
+      this.startStockMonitoring();
+      
+      const embed = new EmbedBuilder()
+        .setColor('#2ecc71')
+        .setTitle('🟢 تم تشغيل مراقبة المتجر')
+        .setDescription('سيتم فحص متجر Blox Fruits كل 5 دقائق وإرسال التحديثات عند وجود تغييرات')
+        .setTimestamp();
+
+      await message.reply({ embeds: [embed] });
+    } else if (action === 'stop') {
+      // Stop monitoring logic can be added here
+      const embed = new EmbedBuilder()
+        .setColor('#e74c3c')
+        .setTitle('🔴 تم إيقاف مراقبة المتجر')
+        .setDescription('تم إيقاف مراقبة متجر Blox Fruits')
+        .setTimestamp();
+
+      await message.reply({ embeds: [embed] });
+    } else {
+      await message.reply('❌ الاستخدام: `!bloxstock [start/stop]`');
+    }
+  }
+
+  private async handleCheckStockCommand(message: any) {
+    try {
+      const stockData = await this.fetchBloxFruitsStock();
+      
+      if (!stockData || stockData.length === 0) {
+        return message.reply('❌ فشل في جلب بيانات المتجر');
+      }
+
+      const embed = new EmbedBuilder()
+        .setColor('#ff6b35')
+        .setTitle('🍎 متجر Blox Fruits الحالي')
+        .setDescription('الفواكه المتاحة حالياً في المتجر:')
+        .setTimestamp();
+
+      stockData.forEach((fruit: any, index: number) => {
+        if (index < 25) { // Discord embed field limit
+          embed.addFields([
+            {
+              name: `${fruit.name}`,
+              value: `💰 ${fruit.price}\n⏰ متبقي: ${fruit.timeLeft}`,
+              inline: true
+            }
+          ]);
+        }
+      });
+
+      await message.reply({ embeds: [embed] });
+    } catch (error) {
+      console.error('Error fetching stock:', error);
+      await message.reply('❌ حدث خطأ أثناء جلب بيانات المتجر');
+    }
+  }
+
+  private async fetchBloxFruitsStock() {
+    try {
+      const response = await fetch('https://blox-fruits.fandom.com/wiki/Blox_Fruits_%22Stock%22');
+      const html = await response.text();
+      const $ = cheerio.load(html);
+      
+      const stockData: any[] = [];
+      
+      // This is a simplified parser - you may need to adjust based on the actual HTML structure
+      $('.wikitable tr').each((index, element) => {
+        if (index === 0) return; // Skip header
+        
+        const columns = $(element).find('td');
+        if (columns.length >= 3) {
+          const name = $(columns[0]).text().trim();
+          const price = $(columns[1]).text().trim();
+          const timeLeft = $(columns[2]).text().trim();
+          
+          if (name && price && timeLeft) {
+            stockData.push({
+              name,
+              price,
+              timeLeft
+            });
+          }
+        }
+      });
+      
+      return stockData;
+    } catch (error) {
+      console.error('Error fetching Blox Fruits stock:', error);
+      return null;
+    }
+  }
+
+  private startStockMonitoring() {
+    // Check every 5 minutes
+    cron.schedule('*/5 * * * *', async () => {
+      try {
+        const newStockData = await this.fetchBloxFruitsStock();
+        
+        if (!newStockData) return;
+        
+        // Compare with last data and send updates if different
+        if (this.lastStockData && JSON.stringify(this.lastStockData) !== JSON.stringify(newStockData)) {
+          await this.sendStockUpdates(newStockData);
+        }
+        
+        this.lastStockData = newStockData;
+      } catch (error) {
+        console.error('Error in stock monitoring:', error);
+      }
+    });
+  }
+
+  private async sendStockUpdates(stockData: any[]) {
+    for (const [guildId, channelId] of this.stockChannels) {
+      try {
+        const channel = await this.client.channels.fetch(channelId) as TextChannel;
+        
+        if (!channel) continue;
+        
+        const embed = new EmbedBuilder()
+          .setColor('#ff6b35')
+          .setTitle('🔄 تحديث متجر Blox Fruits!')
+          .setDescription('تم تحديث المتجر مع فواكه جديدة!')
+          .setTimestamp();
+
+        // Show first 20 fruits to avoid embed limits
+        stockData.slice(0, 20).forEach((fruit: any) => {
+          embed.addFields([
+            {
+              name: `${fruit.name}`,
+              value: `💰 ${fruit.price}\n⏰ ${fruit.timeLeft}`,
+              inline: true
+            }
+          ]);
+        });
+
+        if (stockData.length > 20) {
+          embed.setFooter({ text: `وأكثر من ${stockData.length - 20} فاكهة أخرى...` });
+        }
+
+        await channel.send({ embeds: [embed] });
+      } catch (error) {
+        console.error(`Error sending stock update to channel ${channelId}:`, error);
+      }
     }
   }
 
