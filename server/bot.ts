@@ -100,19 +100,19 @@ export class DiscordBot {
   private async handleSnipeCommand(message: any) {
     try {
       const lastDeleted = await storage.getLastDeletedMessage(message.channelId);
-      
+
       if (!lastDeleted) {
         const embed = new EmbedBuilder()
           .setColor('#ff6b6b')
           .setTitle('🔍 لا توجد رسائل محذوفة')
           .setDescription('لم يتم حذف أي رسائل في هذه القناة مؤخراً')
           .setTimestamp();
-        
+
         return message.reply({ embeds: [embed] });
       }
 
       const timeAgo = this.getTimeAgo(lastDeleted.deletedAt);
-      
+
       const embed = new EmbedBuilder()
         .setColor('#4a90e2')
         .setTitle('🎯 آخر رسالة محذوفة')
@@ -135,7 +135,7 @@ export class DiscordBot {
   private async handleAfkCommand(message: any, args: string[]) {
     try {
       const afkMessage = args.join(' ') || null;
-      
+
       await storage.setUserAFK(message.author.id, afkMessage || undefined);
       this.afkUsers.add(message.author.id);
 
@@ -195,7 +195,7 @@ export class DiscordBot {
         });
 
         const timeAgo = this.getTimeAgo(afkUser.afkStartTime!);
-        
+
         const embed = new EmbedBuilder()
           .setColor('#f39c12')
           .setTitle('😴 المستخدم في وضع AFK')
@@ -359,7 +359,7 @@ export class DiscordBot {
         .setTitle('❌ ليس لديك صلاحية')
         .setDescription('هذا الأمر يتطلب صلاحيات الإدارة')
         .setTimestamp();
-      
+
       return message.reply({ embeds: [embed] });
     }
 
@@ -395,7 +395,7 @@ export class DiscordBot {
 
     try {
       await member.ban({ reason });
-      
+
       const embed = new EmbedBuilder()
         .setColor('#e74c3c')
         .setTitle('🔨 تم حظر المستخدم')
@@ -423,7 +423,7 @@ export class DiscordBot {
 
     try {
       await member.kick(reason);
-      
+
       const embed = new EmbedBuilder()
         .setColor('#f39c12')
         .setTitle('👋 تم طرد المستخدم')
@@ -461,7 +461,7 @@ export class DiscordBot {
 
     try {
       await member.timeout(duration, reason);
-      
+
       // Store timeout in database
       await storage.addTimeout({
         guildId: message.guild.id,
@@ -511,7 +511,7 @@ export class DiscordBot {
     // Check if command already exists
     const existingCommands = await storage.getCustomCommands(message.guild.id);
     const existingCommand = existingCommands.find(cmd => cmd.commandName.toLowerCase() === commandName.toLowerCase());
-    
+
     if (existingCommand) {
       const errorEmbed = new EmbedBuilder()
         .setColor('#e67e22')
@@ -600,14 +600,14 @@ export class DiscordBot {
   private async handleListCommandsCommand(message: any) {
     try {
       const commands = await storage.getCustomCommands(message.guild.id);
-      
+
       if (commands.length === 0) {
         const embed = new EmbedBuilder()
           .setColor('#f39c12')
           .setTitle('📋 الأوامر المخصصة')
           .setDescription('لا توجد أوامر مخصصة في هذا السيرفر')
           .setTimestamp();
-        
+
         return message.reply({ embeds: [embed] });
       }
 
@@ -635,7 +635,7 @@ export class DiscordBot {
         .setTitle('❌ ليس لديك صلاحية')
         .setDescription('هذا الأمر يتطلب صلاحيات إدارة القنوات')
         .setTimestamp();
-      
+
       return message.reply({ embeds: [embed] });
     }
 
@@ -645,7 +645,7 @@ export class DiscordBot {
     }
 
     this.stockChannels.set(message.guild.id, channel.id);
-    
+
     const embed = new EmbedBuilder()
       .setColor('#2ecc71')
       .setTitle('✅ تم تحديد قناة المتجر')
@@ -662,19 +662,19 @@ export class DiscordBot {
         .setTitle('❌ ليس لديك صلاحية')
         .setDescription('هذا الأمر يتطلب صلاحيات إدارة القنوات')
         .setTimestamp();
-      
+
       return message.reply({ embeds: [embed] });
     }
 
     const action = args[0]?.toLowerCase();
-    
+
     if (action === 'start') {
       if (!this.stockChannels.has(message.guild.id)) {
         return message.reply('❌ يجب تحديد قناة أولاً باستخدام `!setstockchannel #channel`');
       }
-      
+
       this.startStockMonitoring();
-      
+
       const embed = new EmbedBuilder()
         .setColor('#2ecc71')
         .setTitle('🟢 تم تشغيل مراقبة المتجر')
@@ -704,11 +704,11 @@ export class DiscordBot {
         .setTitle('🔄 جاري جلب بيانات المتجر...')
         .setDescription('يرجى الانتظار، جاري التحقق من متجر Blox Fruits')
         .setTimestamp();
-      
+
       const loadingMessage = await message.reply({ embeds: [loadingEmbed] });
-      
+
       const stockData = await this.fetchBloxFruitsStock();
-      
+
       if (!stockData || stockData.length === 0) {
         const errorEmbed = new EmbedBuilder()
           .setColor('#e74c3c')
@@ -718,7 +718,7 @@ export class DiscordBot {
             { name: '💡 نصائح', value: '• تأكد من اتصال الإنترنت\n• جرب مرة أخرى بعد دقائق قليلة\n• الموقع قد يكون مُحدث حالياً', inline: false }
           ])
           .setTimestamp();
-        
+
         return loadingMessage.edit({ embeds: [errorEmbed] });
       }
 
@@ -750,7 +750,7 @@ export class DiscordBot {
       await loadingMessage.edit({ embeds: [embed] });
     } catch (error) {
       console.error('Error in checkstock command:', error);
-      
+
       const errorEmbed = new EmbedBuilder()
         .setColor('#e74c3c')
         .setTitle('❌ حدث خطأ غير متوقع')
@@ -759,7 +759,7 @@ export class DiscordBot {
           { name: '🔧 معلومات تقنية', value: `\`\`\`${error}\`\`\``, inline: false }
         ])
         .setTimestamp();
-      
+
       await message.reply({ embeds: [errorEmbed] });
     }
   }
@@ -767,7 +767,7 @@ export class DiscordBot {
   private async fetchBloxFruitsStock() {
     try {
       console.log('🔍 Fetching Blox Fruits stock data from Gamersberg...');
-      
+
       const response = await fetch('https://www.gamersberg.com/blox-fruits/stock', {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
@@ -778,47 +778,47 @@ export class DiscordBot {
           'Upgrade-Insecure-Requests': '1'
         }
       });
-      
+
       if (!response.ok) {
         console.error(`HTTP error! status: ${response.status}`);
         return null;
       }
-      
+
       const html = await response.text();
       const $ = cheerio.load(html);
-      
+
       const stockData: any[] = [];
-      
+
       // Search for stock information in the Gamersberg page
       // Look for fruit stock containers or tables
       $('.fruit-stock, .stock-item, .fruit-item, .stock-container, table').each((index, element) => {
         const $element = $(element);
-        
+
         // Try to extract fruit data
         const fruitNameElement = $element.find('.fruit-name, .name, h3, h4, .title').first();
         const priceElement = $element.find('.price, .cost, .beli').first();
         const timeElement = $element.find('.time, .timer, .remaining, .countdown').first();
-        
+
         let fruitName = fruitNameElement.text().trim();
         let price = priceElement.text().trim();
         let timeLeft = timeElement.text().trim() || 'غير محدد';
-        
+
         // If not found in specific classes, try text content
         if (!fruitName || !price) {
           const elementText = $element.text();
           const lines = elementText.split('\n').map(line => line.trim()).filter(line => line.length > 0);
-          
+
           // Look for patterns that might indicate fruit name and price
           for (let i = 0; i < lines.length - 1; i++) {
             const currentLine = lines[i];
             const nextLine = lines[i + 1];
-            
+
             // Check if current line looks like a fruit name and next line like a price
             if (currentLine.length > 3 && currentLine.length < 30 && 
                 (nextLine.includes('$') || nextLine.includes('Beli') || nextLine.includes('💰') || /^\d+[,\d]*$/.test(nextLine))) {
               fruitName = currentLine;
               price = nextLine;
-              
+
               // Check if there's a time in the next line
               if (i + 2 < lines.length) {
                 const timeLine = lines[i + 2];
@@ -830,12 +830,12 @@ export class DiscordBot {
             }
           }
         }
-        
+
         // Clean up the data
         fruitName = fruitName.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
         price = price.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
         timeLeft = timeLeft.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
-        
+
         if (fruitName && price && fruitName.length > 1 && fruitName.length < 50 && 
             !fruitName.match(/^(stock|fruit|price|time|available|current)$/i)) {
           stockData.push({
@@ -845,31 +845,31 @@ export class DiscordBot {
           });
         }
       });
-      
+
       // Alternative method: look for any stock-related content
       if (stockData.length === 0) {
         console.log('🔄 Trying alternative parsing for Gamersberg...');
-        
+
         // Look in divs, spans, and other elements that might contain stock info
         $('div, span, p, li').each((index, element) => {
           const $element = $(element);
           const text = $element.text().trim();
-          
+
           // Skip if too long or too short
           if (text.length < 5 || text.length > 200) return;
-          
+
           // Look for patterns that suggest this contains stock information
           if ((text.includes('Fruit') || text.includes('fruit')) && 
               (text.includes('$') || text.includes('Beli') || text.includes('💰'))) {
-            
+
             // Try to parse the text
             const parts = text.split(/[\n\t]|  +/).filter(part => part.trim().length > 0);
-            
+
             if (parts.length >= 2) {
               let name = '';
               let price = '';
               let time = 'غير محدد';
-              
+
               for (const part of parts) {
                 const cleanPart = part.trim();
                 if (cleanPart.includes('$') || cleanPart.includes('Beli') || /^\d+[,\d]*$/.test(cleanPart)) {
@@ -880,31 +880,31 @@ export class DiscordBot {
                   name = cleanPart;
                 }
               }
-              
+
               if (name && price) {
                 stockData.push({ name, price, timeLeft: time });
               }
             }
           }
         });
-        
+
         // Remove duplicates
         const uniqueStock = Array.from(new Map(stockData.map(item => [item.name.toLowerCase(), item])).values());
         stockData.length = 0;
         stockData.push(...uniqueStock.slice(0, 15));
       }
-      
+
       // Remove duplicates and filter
       const uniqueStock = Array.from(new Map(stockData.map(item => [item.name.toLowerCase(), item])).values())
         .filter(item => item.name.length > 1 && item.price.length > 0);
-      
+
       console.log(`✅ Successfully parsed ${uniqueStock.length} fruits from Gamersberg`);
-      
+
       if (uniqueStock.length === 0) {
         console.log('⚠️ No data found from Gamersberg, trying fallback');
         return this.fetchStockFromAlternativeSource();
       }
-      
+
       return uniqueStock;
     } catch (error) {
       console.error('Error fetching Blox Fruits stock from Gamersberg:', error);
@@ -915,14 +915,14 @@ export class DiscordBot {
   private async fetchStockFromAlternativeSource(): Promise<BloxFruit[]> {
     try {
       console.log('🔄 Trying alternative sources...');
-      
+
       // Try to access Gamersberg's potential API endpoint
       const apiUrls = [
         'https://www.gamersberg.com/api/blox-fruits/stock',
         'https://www.gamersberg.com/blox-fruits/api/stock',
         'https://api.gamersberg.com/blox-fruits/stock'
       ];
-      
+
       for (const url of apiUrls) {
         try {
           const response = await fetch(url, {
@@ -931,11 +931,11 @@ export class DiscordBot {
               'Accept': 'application/json, text/plain, */*'
             }
           });
-          
+
           if (response.ok) {
             const data = await response.json();
             console.log(`✅ Found API endpoint: ${url}`);
-            
+
             // Process JSON data
             if (Array.isArray(data)) {
               return data.map((item: any) => ({
@@ -956,33 +956,33 @@ export class DiscordBot {
           continue;
         }
       }
-      
+
       // If API endpoints fail, try scraping with different approach
       console.log('🔄 Trying direct page scraping...');
-      
+
       const response = await fetch('https://www.gamersberg.com/blox-fruits/stock', {
         headers: {
           'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_7_1 like Mac OS X) AppleWebKit/605.1.15'
         }
       });
-      
+
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
-      
+
       const html = await response.text();
       const $ = cheerio.load(html);
-      
+
       const stockData: BloxFruit[] = [];
-      
+
       // Look for JSON data in script tags (common pattern)
       $('script').each((index, script) => {
         const scriptContent = $(script).html() || '';
-        
+
         // Look for stock data in script tags
         const stockMatches = scriptContent.match(/stock["\']?\s*:\s*(\[.*?\])/gi);
         const dataMatches = scriptContent.match(/data["\']?\s*:\s*(\[.*?\])/gi);
-        
+
         if (stockMatches) {
           try {
             const stockJson = JSON.parse(stockMatches[0].split(':')[1].trim());
@@ -1000,20 +1000,20 @@ export class DiscordBot {
           }
         }
       });
-      
+
       // Fallback to text parsing
       if (stockData.length === 0) {
         $('body').find('*').each((index, element) => {
           const text = $(element).text();
-          
+
           // Look for fruit names followed by prices
           const fruitPattern = /([A-Za-z\s-]+)\s*([$\d,]+|[\d,]+\s*Beli)/g;
           let match;
-          
+
           while ((match = fruitPattern.exec(text)) !== null && stockData.length < 10) {
             const name = match[1].trim();
             const price = match[2].trim();
-            
+
             if (name.length > 2 && name.length < 30) {
               stockData.push({
                 name: name,
@@ -1024,7 +1024,7 @@ export class DiscordBot {
           }
         });
       }
-      
+
       // Remove duplicates and filter
       const uniqueStock = Array.from(new Map(stockData.map(item => [item.name.toLowerCase(), item])).values())
         .filter(item => 
@@ -1032,15 +1032,15 @@ export class DiscordBot {
           !item.name.match(/^(fruit|price|time|stock|available|blox|fruits|page|site)$/i) &&
           item.price.length > 0
         );
-      
+
       console.log(`✅ Alternative parsing found ${uniqueStock.length} fruits`);
-      
+
       if (uniqueStock.length > 0) {
         return uniqueStock;
       }
-      
+
       return this.getSampleStockData();
-      
+
     } catch (error) {
       console.error('Error in alternative source:', error);
       return this.getSampleStockData();
@@ -1061,14 +1061,14 @@ export class DiscordBot {
     cron.schedule('*/5 * * * *', async () => {
       try {
         const newStockData = await this.fetchBloxFruitsStock();
-        
+
         if (!newStockData) return;
-        
+
         // Compare with last data and send updates if different
         if (this.lastStockData && JSON.stringify(this.lastStockData) !== JSON.stringify(newStockData)) {
           await this.sendStockUpdates(newStockData);
         }
-        
+
         this.lastStockData = newStockData;
       } catch (error) {
         console.error('Error in stock monitoring:', error);
@@ -1080,9 +1080,9 @@ export class DiscordBot {
     for (const [guildId, channelId] of this.stockChannels) {
       try {
         const channel = await this.client.channels.fetch(channelId) as TextChannel;
-        
+
         if (!channel) continue;
-        
+
         const embed = new EmbedBuilder()
           .setColor('#ff6b35')
           .setTitle('🔄 تحديث متجر Blox Fruits!')
@@ -1114,7 +1114,7 @@ export class DiscordBot {
   private getTimeAgo(date: Date): string {
     const now = new Date();
     const diff = now.getTime() - date.getTime();
-    
+
     const seconds = Math.floor(diff / 1000);
     const minutes = Math.floor(seconds / 60);
     const hours = Math.floor(minutes / 60);
@@ -1158,3 +1158,4 @@ export class DiscordBot {
 }
 
 export const bot = new DiscordBot();
+```\\nيجب تحديد اسم الأمر والرد\\n
