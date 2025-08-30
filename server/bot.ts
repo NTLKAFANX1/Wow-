@@ -1158,4 +1158,3 @@ export class DiscordBot {
 }
 
 export const bot = new DiscordBot();
-```\\nيجب تحديد اسم الأمر والرد\\n
