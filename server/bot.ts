@@ -4,6 +4,13 @@ import ms from 'ms';
 import * as cheerio from 'cheerio';
 import * as cron from 'node-cron';
 
+interface BloxFruit {
+  name: string;
+  price: string;
+  timeLeft: string;
+  rarity?: string;
+}
+
 export class DiscordBot {
   private client: Client;
   private afkUsers: Set<string> = new Set();
@@ -691,70 +698,302 @@ export class DiscordBot {
 
   private async handleCheckStockCommand(message: any) {
     try {
+      // Show loading message
+      const loadingEmbed = new EmbedBuilder()
+        .setColor('#f39c12')
+        .setTitle('🔄 جاري جلب بيانات المتجر...')
+        .setDescription('يرجى الانتظار، جاري التحقق من متجر Blox Fruits')
+        .setTimestamp();
+      
+      const loadingMessage = await message.reply({ embeds: [loadingEmbed] });
+      
       const stockData = await this.fetchBloxFruitsStock();
       
       if (!stockData || stockData.length === 0) {
-        return message.reply('❌ فشل في جلب بيانات المتجر');
+        const errorEmbed = new EmbedBuilder()
+          .setColor('#e74c3c')
+          .setTitle('❌ فشل في جلب بيانات المتجر')
+          .setDescription('حدث خطأ في الاتصال بموقع Blox Fruits Wiki. يرجى المحاولة لاحقاً.')
+          .addFields([
+            { name: '💡 نصائح', value: '• تأكد من اتصال الإنترنت\n• جرب مرة أخرى بعد دقائق قليلة\n• الموقع قد يكون مُحدث حالياً', inline: false }
+          ])
+          .setTimestamp();
+        
+        return loadingMessage.edit({ embeds: [errorEmbed] });
       }
 
       const embed = new EmbedBuilder()
         .setColor('#ff6b35')
         .setTitle('🍎 متجر Blox Fruits الحالي')
         .setDescription('الفواكه المتاحة حالياً في المتجر:')
+        .setFooter({ text: `تم جلب ${stockData.length} عنصر من المتجر` })
         .setTimestamp();
 
-      stockData.forEach((fruit: any, index: number) => {
-        if (index < 25) { // Discord embed field limit
+      let fieldsAdded = 0;
+      stockData.forEach((fruit: any) => {
+        if (fieldsAdded < 25) { // Discord embed field limit
           embed.addFields([
             {
-              name: `${fruit.name}`,
-              value: `💰 ${fruit.price}\n⏰ متبقي: ${fruit.timeLeft}`,
+              name: `🍇 ${fruit.name}`,
+              value: `💰 ${fruit.price}\n⏰ ${fruit.timeLeft}`,
               inline: true
             }
           ]);
+          fieldsAdded++;
         }
       });
 
-      await message.reply({ embeds: [embed] });
+      if (stockData.length > 25) {
+        embed.setFooter({ text: `عرض 25 من أصل ${stockData.length} عنصر` });
+      }
+
+      await loadingMessage.edit({ embeds: [embed] });
     } catch (error) {
-      console.error('Error fetching stock:', error);
-      await message.reply('❌ حدث خطأ أثناء جلب بيانات المتجر');
+      console.error('Error in checkstock command:', error);
+      
+      const errorEmbed = new EmbedBuilder()
+        .setColor('#e74c3c')
+        .setTitle('❌ حدث خطأ غير متوقع')
+        .setDescription('فشل في جلب بيانات المتجر بسبب خطأ في النظام')
+        .addFields([
+          { name: '🔧 معلومات تقنية', value: `\`\`\`${error}\`\`\``, inline: false }
+        ])
+        .setTimestamp();
+      
+      await message.reply({ embeds: [errorEmbed] });
     }
   }
 
   private async fetchBloxFruitsStock() {
     try {
-      const response = await fetch('https://blox-fruits.fandom.com/wiki/Blox_Fruits_%22Stock%22');
+      console.log('🔍 Fetching Blox Fruits stock data...');
+      
+      const response = await fetch('https://blox-fruits.fandom.com/wiki/Blox_Fruits_%22Stock%22', {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.5',
+          'Accept-Encoding': 'gzip, deflate',
+          'Connection': 'keep-alive',
+          'Upgrade-Insecure-Requests': '1'
+        }
+      });
+      
+      if (!response.ok) {
+        console.error(`HTTP error! status: ${response.status}`);
+        return null;
+      }
+      
       const html = await response.text();
       const $ = cheerio.load(html);
       
       const stockData: any[] = [];
       
-      // This is a simplified parser - you may need to adjust based on the actual HTML structure
-      $('.wikitable tr').each((index, element) => {
-        if (index === 0) return; // Skip header
-        
-        const columns = $(element).find('td');
-        if (columns.length >= 3) {
-          const name = $(columns[0]).text().trim();
-          const price = $(columns[1]).text().trim();
-          const timeLeft = $(columns[2]).text().trim();
+      // Try multiple selectors to find the stock table
+      let stockTable = $('.wikitable').first();
+      if (stockTable.length === 0) {
+        stockTable = $('table[class*="wiki"]').first();
+      }
+      if (stockTable.length === 0) {
+        stockTable = $('table').first();
+      }
+      
+      console.log(`📊 Found ${stockTable.length} table(s)`);
+      
+      if (stockTable.length > 0) {
+        stockTable.find('tr').each((index, element) => {
+          if (index === 0) return; // Skip header row
           
-          if (name && price && timeLeft) {
-            stockData.push({
-              name,
-              price,
-              timeLeft
-            });
+          const $row = $(element);
+          const cells = $row.find('td');
+          
+          if (cells.length >= 2) {
+            const fruitCell = $(cells[0]);
+            const priceCell = $(cells[1]);
+            const timeCell = cells.length >= 3 ? $(cells[2]) : null;
+            
+            // Extract fruit name (remove any images or extra elements)
+            let fruitName = fruitCell.text().trim();
+            if (!fruitName) {
+              fruitName = fruitCell.find('a').attr('title') || fruitCell.find('img').attr('alt') || '';
+            }
+            
+            // Extract price
+            let price = priceCell.text().trim();
+            
+            // Extract time left
+            let timeLeft = timeCell ? timeCell.text().trim() : 'غير محدد';
+            
+            // Clean up the data
+            fruitName = fruitName.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
+            price = price.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
+            timeLeft = timeLeft.replace(/\n|\t/g, ' ').replace(/\s+/g, ' ').trim();
+            
+            if (fruitName && price && fruitName !== 'Fruit' && price !== 'Price') {
+              stockData.push({
+                name: fruitName,
+                price: price,
+                timeLeft: timeLeft || 'غير محدد'
+              });
+            }
           }
-        }
-      });
+        });
+      }
+      
+      // Alternative parsing method if the main method fails
+      if (stockData.length === 0) {
+        console.log('🔄 Trying alternative parsing method...');
+        
+        // Look for any elements containing fruit names and prices
+        $('td, div, span').each((index, element) => {
+          const text = $(element).text().trim();
+          if (text.includes('$') || text.includes('💰') || text.includes('Beli')) {
+            const parentRow = $(element).closest('tr, div');
+            const rowText = parentRow.text();
+            
+            if (rowText.length > 0 && rowText.length < 200) {
+              // Try to extract meaningful data from the row
+              const parts = rowText.split(/\s{2,}|\t|\n/).filter(part => part.trim().length > 0);
+              if (parts.length >= 2) {
+                stockData.push({
+                  name: parts[0]?.trim() || 'فاكهة غير معروفة',
+                  price: parts[1]?.trim() || 'سعر غير محدد',
+                  timeLeft: parts[2]?.trim() || 'غير محدد'
+                });
+              }
+            }
+          }
+        });
+        
+        // Remove duplicates and limit results
+        const uniqueStock = Array.from(new Map(stockData.map(item => [item.name, item])).values());
+        stockData.length = 0;
+        stockData.push(...uniqueStock.slice(0, 10));
+      }
+      
+      console.log(`✅ Successfully parsed ${stockData.length} fruits from stock`);
+      
+      if (stockData.length === 0) {
+        // Return some sample data if parsing fails completely
+        console.log('⚠️ No data found, returning sample data');
+        return [
+          { name: 'لم يتم العثور على بيانات', price: 'يرجى المحاولة لاحقاً', timeLeft: '--' }
+        ];
+      }
       
       return stockData;
     } catch (error) {
-      console.error('Error fetching Blox Fruits stock:', error);
-      return null;
+      console.error('Error fetching Blox Fruits stock from main source:', error);
+      
+      // Try alternative method
+      return this.fetchStockFromAlternativeSource();
     }
+  }
+
+  private async fetchStockFromAlternativeSource(): Promise<BloxFruit[]> {
+    try {
+      console.log('🔄 Trying alternative source...');
+      
+      // Try the mobile version of the wiki
+      const response = await fetch('https://blox-fruits.fandom.com/wiki/Blox_Fruits_%22Stock%22?useskin=mobile', {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_7_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.1.2 Mobile/15E148 Safari/604.1'
+        }
+      });
+      
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      
+      const html = await response.text();
+      const $ = cheerio.load(html);
+      
+      const stockData: BloxFruit[] = [];
+      
+      // Try different selectors for mobile version
+      const tables = $('table, .mw-parser-output table, .wikitable');
+      
+      tables.each((tableIndex, table) => {
+        $(table).find('tr').each((rowIndex, row) => {
+          if (rowIndex === 0) return; // Skip header
+          
+          const $row = $(row);
+          const cells = $row.find('td, th');
+          
+          if (cells.length >= 2) {
+            let fruitName = '';
+            let price = '';
+            let timeLeft = 'غير محدد';
+            
+            // Extract data from cells
+            cells.each((cellIndex, cell) => {
+              const cellText = $(cell).text().trim();
+              const cellHtml = $(cell).html() || '';
+              
+              // Check if this cell contains a fruit name
+              if (cellIndex === 0 || cellHtml.includes('File:') || cellText.match(/fruit|Fruit/i)) {
+                fruitName = cellText.replace(/\s+/g, ' ').trim();
+              }
+              // Check if this cell contains price information
+              else if (cellText.includes('$') || cellText.includes('Beli') || cellText.includes('💰') || cellText.match(/^\d+[,\d]*$/)) {
+                price = cellText;
+              }
+              // Check if this cell contains time information
+              else if (cellText.match(/\d+[hms]|\d+:\d+|hour|minute|min/i)) {
+                timeLeft = cellText;
+              }
+            });
+            
+            // Clean up fruit name (remove common wiki artifacts)
+            fruitName = fruitName
+              .replace(/\n|\t/g, ' ')
+              .replace(/\s+/g, ' ')
+              .replace(/^(File:|Image:).*$/gi, '')
+              .replace(/^\d+px$/gi, '')
+              .trim();
+            
+            if (fruitName && price && fruitName.length > 1 && fruitName.length < 50) {
+              stockData.push({
+                name: fruitName,
+                price: price,
+                timeLeft: timeLeft
+              });
+            }
+          }
+        });
+      });
+      
+      // Remove duplicates and filter valid entries
+      const uniqueStock = Array.from(new Map(stockData.map(item => [item.name.toLowerCase(), item])).values())
+        .filter(item => 
+          item.name.length > 1 && 
+          !item.name.match(/^(fruit|price|time|stock|available)$/i) &&
+          item.price.length > 0 &&
+          !item.price.match(/^(fruit|price|time|stock)$/i)
+        );
+      
+      console.log(`✅ Alternative source found ${uniqueStock.length} fruits`);
+      
+      if (uniqueStock.length > 0) {
+        return uniqueStock;
+      }
+      
+      // If still no data, return sample/placeholder data
+      return this.getSampleStockData();
+      
+    } catch (error) {
+      console.error('Error fetching from alternative source:', error);
+      return this.getSampleStockData();
+    }
+  }
+
+  private getSampleStockData(): BloxFruit[] {
+    console.log('📝 Returning sample stock data');
+    return [
+      { name: 'خطأ في جلب البيانات', price: 'الموقع غير متاح حالياً', timeLeft: '---' },
+      { name: 'نصيحة', price: 'جرب مرة أخرى بعد قليل', timeLeft: '⏰' },
+      { name: 'معلومة', price: 'يتم تحديث البيانات كل 5 دقائق', timeLeft: '🔄' }
+    ];
   }
 
   private startStockMonitoring() {
