@@ -496,7 +496,7 @@ export class DiscordBot {
       const errorEmbed = new EmbedBuilder()
         .setColor('#e74c3c')
         .setTitle('❌ نقص في المعلومات')
-        .setDescription('```\\nيجب تحديد اسم الأمر والرد\\n```')
+        .setDescription('```\nيجب تحديد اسم الأمر والرد\n```')
         .addFields([
           { name: '📝 الاستخدام الصحيح', value: '`!addcmd [اسم_الأمر] [رسالة_الرد]`', inline: false },
           { name: '💡 مثال', value: '`!addcmd مرحبا أهلاً وسهلاً بك في سيرفرنا! 🎉`', inline: false }
@@ -519,7 +519,7 @@ export class DiscordBot {
         .setDescription(`الأمر **!${commandName}** موجود بالفعل في هذا السيرفر`)
         .addFields([
           { name: '🔄 لتغيير الأمر', value: 'احذف الأمر أولاً باستخدام `!delcmd` ثم أنشئه مرة أخرى', inline: false },
-          { name: '📝 الرد الحالي', value: `\\`\\`\\`\\n${existingCommand.response}\\`\\`\\``, inline: false }
+          { name: '📝 الرد الحالي', value: `\`\`\`\n${existingCommand.response}\`\`\``, inline: false }
         ])
         .setTimestamp();
       return message.reply({ embeds: [errorEmbed] });
@@ -543,10 +543,10 @@ export class DiscordBot {
         .setTitle(`✅ الأمر **!${commandName}** جاهز للاستخدام`)
         .setDescription(`> 🎉 تم إنشاء الأمر الجديد بنجاح ويمكن لجميع الأعضاء استخدامه الآن!`)
         .addFields([
-          { name: '📛 اسم الأمر', value: `\\`!${commandName}\\``, inline: true },
-          { name: '👤 المنشئ', value: `**${message.author.displayName}**\\n\`${message.author.username}\``, inline: true },
+          { name: '📛 اسم الأمر', value: `\`!${commandName}\``, inline: true },
+          { name: '👤 المنشئ', value: `**${message.author.displayName}**\n\`${message.author.username}\``, inline: true },
           { name: '🛡️ الصلاحية', value: '**جميع الأعضاء**', inline: true },
-          { name: '📝 رسالة الرد', value: `\\`\\`\\`\\n${response}\\`\\`\\``, inline: false },
+          { name: '📝 رسالة الرد', value: `\`\`\`\n${response}\`\`\``, inline: false },
           { name: '📊 إحصائية', value: `الآن لديك **${existingCommands.length + 1}** أمر مخصص في السيرفر`, inline: false }
         ])
         .setFooter({ 
@@ -561,7 +561,7 @@ export class DiscordBot {
         .setColor('#e74c3c')
         .setTitle('❌ فشل في إنشاء الأمر')
         .setDescription('حدث خطأ أثناء إنشاء الأمر المخصص')
-        .addFields([{ name: '🛠️ تفاصيل الخطأ', value: `\\`\\`\\`\\n${error}\\`\\`\\``, inline: false }])
+        .addFields([{ name: '🛠️ تفاصيل الخطأ', value: `\`\`\`\n${error}\`\`\``, inline: false }])
         .setTimestamp();
       await message.reply({ embeds: [errorEmbed] });
     }
