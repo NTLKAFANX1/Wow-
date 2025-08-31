@@ -4,11 +4,17 @@ import {
   type AfkMention, 
   type CustomCommand, 
   type Timeout,
+  type Ticket,
+  type SupportPoints,
+  type PersistentEmbed,
   type InsertUser, 
   type InsertDeletedMessage, 
   type InsertAfkMention, 
   type InsertCustomCommand, 
-  type InsertTimeout 
+  type InsertTimeout,
+  type InsertTicket,
+  type InsertSupportPoints,
+  type InsertPersistentEmbed
 } from "@shared/schema";
 import { randomUUID } from "crypto";
 
@@ -40,6 +46,24 @@ export interface IStorage {
   addTimeout(timeout: InsertTimeout): Promise<Timeout>;
   getActiveTimeouts(guildId: string): Promise<Timeout[]>;
   expireTimeout(id: string): Promise<void>;
+  
+  // Tickets
+  createTicket(ticket: InsertTicket): Promise<Ticket>;
+  getTicket(id: string): Promise<Ticket | undefined>;
+  getTicketByChannel(channelId: string): Promise<Ticket | undefined>;
+  getNextTicketNumber(guildId: string, ticketType: string): Promise<number>;
+  claimTicket(ticketId: string, userId: string): Promise<void>;
+  setTicketAssistant(ticketId: string, assistantId: string): Promise<void>;
+  closeTicket(ticketId: string): Promise<void>;
+  
+  // Support Points
+  addSupportPoints(userId: string, guildId: string, points: number): Promise<void>;
+  getSupportPoints(userId: string, guildId: string): Promise<number>;
+  
+  // Persistent Embeds
+  addPersistentEmbed(embed: InsertPersistentEmbed): Promise<PersistentEmbed>;
+  getPersistentEmbeds(guildId: string): Promise<PersistentEmbed[]>;
+  removePersistentEmbed(messageId: string): Promise<void>;
 }
 
 export class MemStorage implements IStorage {
@@ -48,6 +72,9 @@ export class MemStorage implements IStorage {
   private afkMentions: Map<string, AfkMention[]> = new Map(); // userId -> mentions
   private customCommands: Map<string, CustomCommand[]> = new Map(); // guildId -> commands
   private timeouts: Map<string, Timeout> = new Map();
+  private tickets: Map<string, Ticket> = new Map(); // ticketId -> ticket
+  private supportPoints: Map<string, SupportPoints> = new Map(); // userId:guildId -> points
+  private persistentEmbeds: Map<string, PersistentEmbed[]> = new Map(); // guildId -> embeds
 
   constructor() {
     this.seedData();
@@ -225,6 +252,117 @@ export class MemStorage implements IStorage {
     if (timeout) {
       timeout.active = false;
       this.timeouts.set(id, timeout);
+    }
+  }
+
+  // Ticket methods
+  async createTicket(insertTicket: InsertTicket): Promise<Ticket> {
+    const id = randomUUID();
+    const ticket: Ticket = {
+      ...insertTicket,
+      id,
+      claimedBy: null,
+      assistantId: null,
+      status: 'open',
+      createdAt: new Date(),
+      closedAt: null
+    };
+    
+    this.tickets.set(id, ticket);
+    return ticket;
+  }
+
+  async getTicket(id: string): Promise<Ticket | undefined> {
+    return this.tickets.get(id);
+  }
+
+  async getTicketByChannel(channelId: string): Promise<Ticket | undefined> {
+    return Array.from(this.tickets.values()).find(ticket => ticket.channelId === channelId);
+  }
+
+  async getNextTicketNumber(guildId: string, ticketType: string): Promise<number> {
+    const existingTickets = Array.from(this.tickets.values())
+      .filter(ticket => ticket.guildId === guildId && ticket.ticketType === ticketType);
+    return existingTickets.length + 1;
+  }
+
+  async claimTicket(ticketId: string, userId: string): Promise<void> {
+    const ticket = this.tickets.get(ticketId);
+    if (ticket) {
+      ticket.claimedBy = userId;
+      ticket.status = 'claimed';
+      this.tickets.set(ticketId, ticket);
+    }
+  }
+
+  async setTicketAssistant(ticketId: string, assistantId: string): Promise<void> {
+    const ticket = this.tickets.get(ticketId);
+    if (ticket) {
+      ticket.assistantId = assistantId;
+      this.tickets.set(ticketId, ticket);
+    }
+  }
+
+  async closeTicket(ticketId: string): Promise<void> {
+    const ticket = this.tickets.get(ticketId);
+    if (ticket) {
+      ticket.status = 'closed';
+      ticket.closedAt = new Date();
+      this.tickets.set(ticketId, ticket);
+    }
+  }
+
+  // Support Points methods
+  async addSupportPoints(userId: string, guildId: string, points: number): Promise<void> {
+    const key = `${userId}:${guildId}`;
+    const existing = this.supportPoints.get(key);
+    
+    if (existing) {
+      existing.points += points;
+      existing.updatedAt = new Date();
+      this.supportPoints.set(key, existing);
+    } else {
+      const newPoints: SupportPoints = {
+        id: randomUUID(),
+        guildId,
+        userId,
+        points,
+        updatedAt: new Date()
+      };
+      this.supportPoints.set(key, newPoints);
+    }
+  }
+
+  async getSupportPoints(userId: string, guildId: string): Promise<number> {
+    const key = `${userId}:${guildId}`;
+    const points = this.supportPoints.get(key);
+    return points?.points || 0;
+  }
+
+  // Persistent Embeds methods
+  async addPersistentEmbed(insertEmbed: InsertPersistentEmbed): Promise<PersistentEmbed> {
+    const id = randomUUID();
+    const embed: PersistentEmbed = {
+      ...insertEmbed,
+      id,
+      createdAt: new Date()
+    };
+    
+    const guildEmbeds = this.persistentEmbeds.get(insertEmbed.guildId) || [];
+    guildEmbeds.push(embed);
+    this.persistentEmbeds.set(insertEmbed.guildId, guildEmbeds);
+    
+    return embed;
+  }
+
+  async getPersistentEmbeds(guildId: string): Promise<PersistentEmbed[]> {
+    return this.persistentEmbeds.get(guildId) || [];
+  }
+
+  async removePersistentEmbed(messageId: string): Promise<void> {
+    for (const [guildId, embeds] of this.persistentEmbeds) {
+      const filtered = embeds.filter(embed => embed.messageId !== messageId);
+      this.persistentEmbeds.set(guildId, filtered);
     }
   }
 }

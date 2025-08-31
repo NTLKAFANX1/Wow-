@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, EmbedBuilder, PermissionFlagsBits, TextChannel, User as DiscordUser, GuildMember } from 'discord.js';
+import { Client, GatewayIntentBits, EmbedBuilder, PermissionFlagsBits, TextChannel, User as DiscordUser, GuildMember, ActionRowBuilder, ButtonBuilder, ButtonStyle, SlashCommandBuilder, REST, Routes, CategoryChannel, ChannelType, StringSelectMenuBuilder, StringSelectMenuOptionBuilder } from 'discord.js';
 import { storage } from './storage';
 import ms from 'ms';
 import * as cheerio from 'cheerio';
@@ -11,11 +11,25 @@ interface BloxFruit {
   rarity?: string;
 }
 
+// Ticket system constants
+const SUPPORT_CHANNEL_ID = '1410005969018163241';
+const TASHHER_CATEGORY_ID = '1411433502389440522';
+const ASTEELAM_CATEGORY_ID = '1411329168909799505';
+const ESTIFSAR_CATEGORY_ID = '1411433334189588510';
+const POINTS_CHANNEL_ID = '1410005969018163241'; // Same as support for now
+
+const TICKET_EMOJIS = {
+  TASHHER: '<:emoji:1411419566587904082>',
+  ASTEELAM: '<:emoji:1411419056602480681>',
+  ESTIFSAR: '<:emoji:1411417960517603459>'
+};
+
 export class DiscordBot {
   private client: Client;
   private afkUsers: Set<string> = new Set();
   private stockChannels: Map<string, string> = new Map(); // guildId -> channelId
   private lastStockData: any = null;
+  private supportRoleId: string = ''; // Will be set via slash command
 
   constructor() {
     this.client = new Client({
@@ -32,9 +46,12 @@ export class DiscordBot {
   }
 
   private setupEventHandlers() {
-    this.client.on('ready', () => {
+    this.client.on('ready', async () => {
       console.log(`🤖 ${this.client.user?.tag} is now online!`);
       this.client.user?.setActivity('!help للمساعدة', { type: 3 });
+      
+      await this.setupSlashCommands();
+      await this.restorePersistentEmbeds();
     });
 
     this.client.on('messageCreate', async (message) => {
@@ -49,6 +66,14 @@ export class DiscordBot {
       // Handle commands
       if (message.content.startsWith('!')) {
         await this.handleCommand(message);
+      }
+    });
+
+    this.client.on('interactionCreate', async (interaction) => {
+      if (interaction.isButton()) {
+        await this.handleButtonInteraction(interaction);
+      } else if (interaction.isChatInputCommand()) {
+        await this.handleSlashCommand(interaction);
       }
     });
 
@@ -89,6 +114,12 @@ export class DiscordBot {
         break;
       case 'checkstock':
         await this.handleCheckStockCommand(message);
+        break;
+      case 'support':
+        await this.handleSupportCommand(message);
+        break;
+      case 'points':
+        await this.handlePointsCommand(message, args);
         break;
       default:
         // Check for custom commands
@@ -327,6 +358,21 @@ export class DiscordBot {
         { 
           name: '🔄 !bloxstock [start/stop]', 
           value: 'تشغيل/إيقاف مراقبة متجر Blox Fruits', 
+          inline: true 
+        },
+        { 
+          name: '🎫 !support', 
+          value: 'إرسال embed الدعم مع أزرار التذاكر', 
+          inline: true 
+        },
+        { 
+          name: '📊 !points [@user]', 
+          value: 'عرض نقاط الدعم لمستخدم', 
+          inline: true 
+        },
+        { 
+          name: '⚙️ /setsupportrole', 
+          value: 'تحديد رتبة الدعم (أمر slash)', 
           inline: true 
         }
       ])
@@ -969,6 +1015,455 @@ export class DiscordBot {
 
   private async fetchStockFromAlternativeSource(): Promise<BloxFruit[]> {
     try {
+
+
+  private async handleSupportCommand(message: any) {
+    if (!message.member?.permissions.has(PermissionFlagsBits.Administrator)) {
+      return message.reply('❌ ليس لديك صلاحية');
+    }
+
+    const supportEmbed = new EmbedBuilder()
+      .setColor('#3498db')
+      .setTitle('الدعم')
+      .setDescription('هنا يمكنك:\n• تشهير شخص\n• استلام كردت من فعالية فزت فيها\n• استفسار عن شي')
+      .setThumbnail(message.guild?.iconURL() || null)
+      .setTimestamp();
+
+    const actionRow = new ActionRowBuilder<ButtonBuilder>()
+      .addComponents(
+        new ButtonBuilder()
+          .setCustomId('ticket_tashher')
+          .setLabel('تشهير')
+          .setStyle(ButtonStyle.Primary)
+          .setEmoji(TICKET_EMOJIS.TASHHER),
+        new ButtonBuilder()
+          .setCustomId('ticket_asteelam')
+          .setLabel('استلام فعالية')
+          .setStyle(ButtonStyle.Success)
+          .setEmoji(TICKET_EMOJIS.ASTEELAM),
+        new ButtonBuilder()
+          .setCustomId('ticket_estifsar')
+          .setLabel('استفسار')
+          .setStyle(ButtonStyle.Secondary)
+          .setEmoji(TICKET_EMOJIS.ESTIFSAR)
+      );
+
+    const supportChannel = await this.client.channels.fetch(SUPPORT_CHANNEL_ID) as TextChannel;
+    const sentMessage = await supportChannel.send({ embeds: [supportEmbed], components: [actionRow] });
+
+    // Store persistent embed
+    await storage.addPersistentEmbed({
+      guildId: message.guild.id,
+      channelId: SUPPORT_CHANNEL_ID,
+      messageId: sentMessage.id,
+      embedType: 'support'
+    });
+
+    await message.reply('✅ تم إرسال embed الدعم بنجاح');
+  }
+
+  private async handlePointsCommand(message: any, args: string[]) {
+    const targetUser = message.mentions.users?.first() || message.author;
+    const points = await storage.getSupportPoints(targetUser.id, message.guild.id);
+
+    const embed = new EmbedBuilder()
+      .setColor('#f39c12')
+      .setTitle('📊 نقاط الدعم')
+      .setDescription(`**${targetUser.displayName}** لديه **${points}** نقطة`)
+      .setThumbnail(targetUser.displayAvatarURL())
+      .setTimestamp();
+
+    await message.reply({ embeds: [embed] });
+  }
+
+  private async handleButtonInteraction(interaction: any) {
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.deferReply({ ephemeral: true });
+    }
+
+    try {
+      if (interaction.customId.startsWith('ticket_')) {
+        await this.handleTicketCreation(interaction);
+      } else if (interaction.customId === 'claim_ticket') {
+        await this.handleTicketClaim(interaction);
+      } else if (interaction.customId === 'close_ticket') {
+        await this.handleTicketClose(interaction);
+      } else if (interaction.customId === 'request_claim') {
+        await this.handleRequestClaim(interaction);
+      } else if (interaction.customId === 'help_ticket') {
+        await this.handleTicketHelp(interaction);
+      } else if (interaction.customId === 'accept_request') {
+        await this.handleAcceptRequest(interaction);
+      } else if (interaction.customId === 'reject_request') {
+        await this.handleRejectRequest(interaction);
+      }
+    } catch (error) {
+      console.error('Button interaction error:', error);
+      if (!interaction.replied) {
+        await interaction.editReply('❌ حدث خطأ أثناء معالجة طلبك');
+      }
+    }
+  }
+
+  private async handleSlashCommand(interaction: any) {
+    if (interaction.commandName === 'setsupportrole') {
+      if (!interaction.member?.permissions.has(PermissionFlagsBits.Administrator)) {
+        return interaction.reply({ content: '❌ ليس لديك صلاحية', ephemeral: true });
+      }
+
+      const role = interaction.options.getRole('role');
+      this.supportRoleId = role.id;
+
+      await interaction.reply({ 
+        content: `✅ تم تحديد رتبة الدعم إلى ${role}`, 
+        ephemeral: true 
+      });
+    }
+  }
+
+  private async handleTicketCreation(interaction: any) {
+    const ticketType = interaction.customId.split('_')[1];
+    let categoryId: string;
+    let description: string;
+
+    switch (ticketType) {
+      case 'tashher':
+        categoryId = TASHHER_CATEGORY_ID;
+        description = 'مرحباً! هذا تذكرة تشهير نصاب. يرجى تقديم جميع الأدلة والمعلومات المطلوبة.';
+        break;
+      case 'asteelam':
+        categoryId = ASTEELAM_CATEGORY_ID;
+        description = 'مرحباً! هذا تذكرة استلام كردت من فعالية. يرجى تقديم إثبات فوزك في الفعالية.';
+        break;
+      case 'estifsar':
+        categoryId = ESTIFSAR_CATEGORY_ID;
+        description = 'مرحباً! هذا تذكرة استفسار. كيف يمكننا مساعدتك؟';
+        break;
+      default:
+        return interaction.editReply('❌ نوع تذكرة غير صحيح');
+    }
+
+    const ticketNumber = await storage.getNextTicketNumber(interaction.guild.id, ticketType);
+    const channelName = `ticket-${ticketNumber}`;
+
+    try {
+      const category = await this.client.channels.fetch(categoryId) as CategoryChannel;
+      
+      const ticketChannel = await interaction.guild.channels.create({
+        name: channelName,
+        type: ChannelType.GuildText,
+        parent: category,
+        permissionOverwrites: [
+          {
+            id: interaction.guild.id,
+            deny: [PermissionFlagsBits.ViewChannel],
+          },
+          {
+            id: interaction.user.id,
+            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages],
+          },
+          ...(this.supportRoleId ? [{
+            id: this.supportRoleId,
+            allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages],
+          }] : [])
+        ],
+      });
+
+      // Create ticket in database
+      const ticket = await storage.createTicket({
+        guildId: interaction.guild.id,
+        channelId: ticketChannel.id,
+        ticketNumber,
+        ticketType,
+        createdBy: interaction.user.id
+      });
+
+      const ticketEmbed = new EmbedBuilder()
+        .setColor('#2ecc71')
+        .setTitle(`تذكرة ${ticketType} #${ticketNumber}`)
+        .setDescription(`${description}\n\n**المُنشئ:** <@${interaction.user.id}>`)
+        .setTimestamp();
+
+      const actionRow = new ActionRowBuilder<ButtonBuilder>()
+        .addComponents(
+          new ButtonBuilder()
+            .setCustomId('claim_ticket')
+            .setLabel('استلام')
+            .setStyle(ButtonStyle.Success)
+            .setEmoji('📥'),
+          new ButtonBuilder()
+            .setCustomId('close_ticket')
+            .setLabel('إغلاق')
+            .setStyle(ButtonStyle.Danger)
+            .setEmoji('🔒')
+        );
+
+      await ticketChannel.send({ 
+        content: `<@${interaction.user.id}>`, 
+        embeds: [ticketEmbed], 
+        components: [actionRow] 
+      });
+
+      await interaction.editReply(`✅ تم إنشاء تذكرتك: ${ticketChannel}`);
+    } catch (error) {
+      console.error('Error creating ticket:', error);
+      await interaction.editReply('❌ فشل في إنشاء التذكرة');
+    }
+  }
+
+  private async handleTicketClaim(interaction: any) {
+    if (!this.supportRoleId || !interaction.member.roles.cache.has(this.supportRoleId)) {
+      return interaction.editReply('❌ ليس لديك صلاحية لاستلام التذاكر');
+    }
+
+    const ticket = await storage.getTicketByChannel(interaction.channel.id);
+    if (!ticket) {
+      return interaction.editReply('❌ تذكرة غير موجودة');
+    }
+
+    if (ticket.claimedBy) {
+      return interaction.editReply('❌ هذه التذكرة مُستلمة بالفعل');
+    }
+
+    await storage.claimTicket(ticket.id, interaction.user.id);
+
+    // Update channel permissions
+    await interaction.channel.permissionOverwrites.edit(ticket.createdBy, {
+      SendMessages: false,
+      ViewChannel: true
+    });
+
+    await interaction.channel.permissionOverwrites.edit(interaction.user.id, {
+      SendMessages: true,
+      ViewChannel: true
+    });
+
+    if (this.supportRoleId) {
+      await interaction.channel.permissionOverwrites.edit(this.supportRoleId, {
+        SendMessages: false,
+        ViewChannel: true
+      });
+    }
+
+    const claimEmbed = new EmbedBuilder()
+      .setColor('#f39c12')
+      .setTitle('📥 تم استلام التذكرة')
+      .setDescription(`تم استلام التذكرة بواسطة <@${interaction.user.id}>`)
+      .setTimestamp();
+
+    const newActionRow = new ActionRowBuilder<ButtonBuilder>()
+      .addComponents(
+        new ButtonBuilder()
+          .setCustomId('request_claim')
+          .setLabel('طلب استلام')
+          .setStyle(ButtonStyle.Primary)
+          .setEmoji('🔄'),
+        new ButtonBuilder()
+          .setCustomId('help_ticket')
+          .setLabel('مساعدة')
+          .setStyle(ButtonStyle.Secondary)
+          .setEmoji('🤝'),
+        new ButtonBuilder()
+          .setCustomId('close_ticket')
+          .setLabel('إغلاق')
+          .setStyle(ButtonStyle.Danger)
+          .setEmoji('🔒')
+      );
+
+    await interaction.editReply({ embeds: [claimEmbed], components: [newActionRow] });
+  }
+
+  private async handleTicketClose(interaction: any) {
+    const ticket = await storage.getTicketByChannel(interaction.channel.id);
+    if (!ticket) {
+      return interaction.editReply('❌ تذكرة غير موجودة');
+    }
+
+    if (!ticket.claimedBy || ticket.claimedBy !== interaction.user.id) {
+      return interaction.editReply('❌ يمكن فقط لمستلم التذكرة إغلاقها');
+    }
+
+    await storage.closeTicket(ticket.id);
+    await storage.addSupportPoints(interaction.user.id, interaction.guild.id, 1);
+
+    const currentPoints = await storage.getSupportPoints(interaction.user.id, interaction.guild.id);
+
+    // Send points notification
+    const pointsChannel = await this.client.channels.fetch(POINTS_CHANNEL_ID) as TextChannel;
+    const pointsEmbed = new EmbedBuilder()
+      .setColor('#2ecc71')
+      .setTitle('🎉 نقطة دعم جديدة!')
+      .setDescription(`<@${interaction.user.id}> حصل على نقطة دعم جديدة!\n**إجمالي النقاط:** ${currentPoints}`)
+      .setTimestamp();
+
+    await pointsChannel.send({ embeds: [pointsEmbed] });
+
+    await interaction.editReply('✅ تم إغلاق التذكرة بنجاح! ستتم أرشفة القناة خلال 10 ثوانٍ...');
+
+    setTimeout(async () => {
+      try {
+        await interaction.channel.delete();
+      } catch (error) {
+        console.error('Error deleting ticket channel:', error);
+      }
+    }, 10000);
+  }
+
+  private async handleRequestClaim(interaction: any) {
+    if (!this.supportRoleId || !interaction.member.roles.cache.has(this.supportRoleId)) {
+      return interaction.editReply('❌ ليس لديك صلاحية');
+    }
+
+    const ticket = await storage.getTicketByChannel(interaction.channel.id);
+    if (!ticket || !ticket.claimedBy) {
+      return interaction.editReply('❌ التذكرة غير مُستلمة');
+    }
+
+    if (ticket.claimedBy === interaction.user.id) {
+      return interaction.editReply('❌ لا يمكنك طلب استلام تذكرتك الخاصة');
+    }
+
+    const requestEmbed = new EmbedBuilder()
+      .setColor('#e67e22')
+      .setTitle('🔄 طلب استلام التذكرة')
+      .setDescription(`<@${interaction.user.id}> يطلب استلام هذه التذكرة`)
+      .setTimestamp();
+
+    const requestActionRow = new ActionRowBuilder<ButtonBuilder>()
+      .addComponents(
+        new ButtonBuilder()
+          .setCustomId('accept_request')
+          .setLabel('قبول')
+          .setStyle(ButtonStyle.Success)
+          .setEmoji('✅'),
+        new ButtonBuilder()
+          .setCustomId('reject_request')
+          .setLabel('رفض')
+          .setStyle(ButtonStyle.Danger)
+          .setEmoji('❌')
+      );
+
+    await interaction.editReply({ embeds: [requestEmbed], components: [requestActionRow] });
+  }
+
+  private async handleTicketHelp(interaction: any) {
+    if (!this.supportRoleId || !interaction.member.roles.cache.has(this.supportRoleId)) {
+      return interaction.editReply('❌ ليس لديك صلاحية');
+    }
+
+    const ticket = await storage.getTicketByChannel(interaction.channel.id);
+    if (!ticket) {
+      return interaction.editReply('❌ تذكرة غير موجودة');
+    }
+
+    await storage.setTicketAssistant(ticket.id, interaction.user.id);
+
+    // Grant permissions to assistant and creator
+    await interaction.channel.permissionOverwrites.edit(interaction.user.id, {
+      SendMessages: true,
+      ViewChannel: true
+    });
+
+    await interaction.channel.permissionOverwrites.edit(ticket.createdBy, {
+      SendMessages: true,
+      ViewChannel: true
+    });
+
+    if (ticket.claimedBy) {
+      await interaction.channel.permissionOverwrites.edit(ticket.claimedBy, {
+        SendMessages: true,
+        ViewChannel: true
+      });
+    }
+
+    const helpEmbed = new EmbedBuilder()
+      .setColor('#9b59b6')
+      .setTitle('🤝 انضم مساعد للتذكرة')
+      .setDescription(`<@${interaction.user.id}> انضم كمساعد في هذه التذكرة`)
+      .setTimestamp();
+
+    await interaction.editReply({ embeds: [helpEmbed] });
+  }
+
+  private async handleAcceptRequest(interaction: any) {
+    const ticket = await storage.getTicketByChannel(interaction.channel.id);
+    if (!ticket || ticket.claimedBy !== interaction.user.id) {
+      return interaction.editReply('❌ يمكن فقط لمستلم التذكرة قبول الطلب');
+    }
+
+    // Find who requested in the original message
+    const originalMessage = interaction.message;
+    const requesterId = originalMessage.embeds[0]?.description?.match(/<@(\d+)>/)?.[1];
+    
+    if (!requesterId) {
+      return interaction.editReply('❌ لم يتم العثور على طالب الاستلام');
+    }
+
+    await storage.claimTicket(ticket.id, requesterId);
+
+    // Update permissions
+    await interaction.channel.permissionOverwrites.edit(requesterId, {
+      SendMessages: true,
+      ViewChannel: true
+    });
+
+    await interaction.channel.permissionOverwrites.edit(interaction.user.id, {
+      SendMessages: false,
+      ViewChannel: true
+    });
+
+    const acceptEmbed = new EmbedBuilder()
+      .setColor('#2ecc71')
+      .setTitle('✅ تم قبول طلب الاستلام')
+      .setDescription(`<@${requesterId}> أصبح مستلم التذكرة الجديد`)
+      .setTimestamp();
+
+    await interaction.update({ embeds: [acceptEmbed], components: [] });
+  }
+
+  private async handleRejectRequest(interaction: any) {
+    const ticket = await storage.getTicketByChannel(interaction.channel.id);
+    if (!ticket || ticket.claimedBy !== interaction.user.id) {
+      return interaction.editReply('❌ يمكن فقط لمستلم التذكرة رفض الطلب');
+    }
+
+    const rejectEmbed = new EmbedBuilder()
+      .setColor('#e74c3c')
+      .setTitle('❌ تم رفض طلب الاستلام')
+      .setDescription('تم رفض طلب استلام التذكرة')
+      .setTimestamp();
+
+    await interaction.update({ embeds: [rejectEmbed], components: [] });
+  }
+
+  private async setupSlashCommands() {
+    const commands = [
+      new SlashCommandBuilder()
+        .setName('setsupportrole')
+        .setDescription('تحديد رتبة الدعم')
+        .addRoleOption(option =>
+          option.setName('role')
+            .setDescription('الرتبة المخصصة للدعم')
+            .setRequired(true)
+        )
+    ].map(command => command.toJSON());
+
+    const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN!);
+
+    try {
+      console.log('🔄 Registering slash commands...');
+      await rest.put(Routes.applicationCommands(this.client.user!.id), { body: commands });
+      console.log('✅ Slash commands registered successfully');
+    } catch (error) {
+      console.error('Error registering slash commands:', error);
+    }
+  }
+
+  private async restorePersistentEmbeds() {
+    // This would restore embeds after bot restart - simplified for now
+    console.log('🔄 Restoring persistent embeds...');
+  }
+
       console.log('🔄 Trying alternative Blox Fruits sources...');
 
       // Try official Blox Fruits Wiki API
